@@ -36,10 +36,9 @@ use crate::time::ExactDuration;
 /// past the limit. For JSON bodies, `LimitBody` also caps the cumulative byte length of all keys
 /// (each counted with its enclosing keys) at ten times the body limit (20 MB by default).
 ///
-/// Multipart forms that Laravel reads, whose files stream to disk, are held to [`LimitUploads`]
-/// instead. A multipart form's text fields are read into memory, though, so those fields together
-/// are also held to `LimitBody`. Anything else that reads a multipart body, such as a `String`
-/// extractor or Axum's `Multipart`, is held to `LimitBody` as it reads the body.
+/// Multipart forms, whose files stream to disk, are held to [`LimitUploads`] instead. A multipart
+/// form's text fields are read into memory, though, so those fields together are also held to
+/// `LimitBody`.
 ///
 /// A limit's position among the middleware doesn't matter. The limit on a route, or on its group,
 /// applies to everything that reads the body, including group middleware such as
@@ -89,8 +88,7 @@ impl IntoMiddleware for LimitBody {
     }
 }
 
-/// The largest multipart form, in bytes, including the files that stream to disk, when Laravel
-/// reads the form. Anything else that reads a multipart body is held to [`LimitBody`].
+/// The largest multipart form, in bytes, including the files that stream to disk.
 ///
 /// The default is 16 MB. A larger form fails with `413 Content Too Large`. When the form's
 /// `Content-Length` is over the limit, it fails before the route's middleware and handler run. As
@@ -351,9 +349,7 @@ impl fmt::Display for TimedOut {
     }
 }
 
-/// Marks a multipart body as read by Laravel's form reader, which streams its files to disk and
-/// holds it to [`LimitUploads`] itself. Until then, the body is held to [`LimitBody`], like any
-/// other body read into memory.
+/// Marks a multipart body as read by Laravel's form reader, which applies [`LimitUploads`] itself.
 #[derive(Debug, Clone)]
 pub(crate) struct StreamedForm(Arc<AtomicBool>);
 
@@ -365,8 +361,7 @@ impl StreamedForm {
     }
 }
 
-/// A multipart body held to [`LimitBody`] unless Laravel's form reader reads it. Its limit is
-/// chosen when it's first read.
+/// A multipart body held to [`LimitBody`] unless Laravel's form reader reads it.
 enum FormBody {
     Unread {
         body: Body,
