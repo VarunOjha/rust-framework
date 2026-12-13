@@ -1188,6 +1188,64 @@ async fn url_attachment_errors_never_show_the_urls_credentials_or_query() {
 }
 
 #[tokio::test]
+async fn url_attachments_follow_redirects_only_over_https() {
+    use axum::response::Redirect;
+
+    let fetched = Arc::new(AtomicUsize::new(0));
+    let server = axum::Router::new()
+        .route(
+            "/a.pdf",
+            axum::routing::get(|| async { Redirect::temporary("/internal") }),
+        )
+        .route(
+            "/to-https",
+            axum::routing::get(|| async { Redirect::temporary("https://127.0.0.1:1/a.pdf") }),
+        )
+        .route(
+            "/to-credentials",
+            axum::routing::get(|| async { Redirect::temporary("https://user:s3cret@127.0.0.1:1/a.pdf") }),
+        )
+        .route(
+            "/internal",
+            axum::routing::get({
+                let fetched = Arc::clone(&fetched);
+                move || async move {
+                    fetched.fetch_add(1, Ordering::SeqCst);
+                    "internal"
+                }
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, server).await.unwrap() });
+
+    let root = views();
+    let app = configure(&root).create();
+    let [to_http, to_https, to_credentials] = app
+        .scope(async || {
+            let mut errors = Vec::new();
+            for path in ["/a.pdf", "/to-https", "/to-credentials"] {
+                errors.push(
+                    Attachment::from_url(format!("{base}{path}"))
+                        .bytes()
+                        .await
+                        .unwrap_err()
+                        .to_string(),
+                );
+            }
+            <[String; 3]>::try_from(errors).unwrap()
+        })
+        .await;
+
+    assert!(to_http.contains("doesn't use HTTPS"), "{to_http}");
+    assert_eq!(fetched.load(Ordering::SeqCst), 0);
+    // Nothing listens on port 1, so the followed redirect fails to connect...
+    assert!(!to_https.contains("doesn't use HTTPS"), "{to_https}");
+    assert!(to_credentials.contains("doesn't use HTTPS"), "{to_credentials}");
+    assert!(!to_credentials.contains("s3cret"), "{to_credentials}");
+}
+
+#[tokio::test]
 async fn oversized_in_memory_attachments_fail_the_caller_of_queue_and_send_background() {
     let root = views();
     let app = configure(&root).create();

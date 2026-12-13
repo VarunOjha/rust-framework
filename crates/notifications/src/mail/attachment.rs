@@ -337,17 +337,13 @@ impl Attachment {
         if let Some(content_id) = &self.content_id {
             super::check_token(content_id, "an inline image's content ID")?;
         }
-        if let Source::Url { url } = &self.source {
-            let parsed = url::Url::parse(url).ok();
-            let secure = parsed.is_some_and(|url| {
-                url.scheme() == "https" && url.has_host() && url.username().is_empty() && url.password().is_none()
-            });
-            if !secure {
-                return Err(crate::error::fail(format!(
-                    "the attachment `{}` must use HTTPS and can't include credentials in its URL",
-                    self.file_name().escape_debug()
-                )));
-            }
+        if let Source::Url { url } = &self.source
+            && !url::Url::parse(url).is_ok_and(|url| secure(&url))
+        {
+            return Err(crate::error::fail(format!(
+                "the attachment `{}` must use HTTPS and can't include credentials in its URL",
+                self.file_name().escape_debug()
+            )));
         }
 
         Ok(())
@@ -400,10 +396,29 @@ async fn read_storage(disk: Option<&str>, path: &str, limit: u64) -> Result<Byte
     }
 }
 
-/// Download a URL attachment, stopping as soon as it passes the limit. Errors name the file, not
-/// the URL, whose query can hold a signature.
+/// Whether a URL attachment's URL uses HTTPS, has a host, and holds no credentials.
+fn secure(url: &url::Url) -> bool {
+    url.scheme() == "https" && url.has_host() && url.username().is_empty() && url.password().is_none()
+}
+
+/// Download a URL attachment, stopping as soon as it passes the limit. A redirect is followed only
+/// to a URL that [`secure`] accepts. Errors name the file, not the URL, whose query can hold a
+/// signature.
 async fn download(url: &str, name: &str, limit: u64) -> Result<Bytes> {
+    use crate::http::client::reqwest::redirect::Policy;
+
     let response = crate::http::client::get(url)
+        .configure_transport(|transport| {
+            transport.redirect(Policy::custom(|attempt| {
+                if attempt.previous().len() > 10 {
+                    attempt.error("too many redirects")
+                } else if secure(attempt.url()) {
+                    attempt.follow()
+                } else {
+                    attempt.error("it redirected to a URL that doesn't use HTTPS or includes credentials")
+                }
+            }))
+        })
         .timeout(Duration::from_secs(30))
         .ensure_successful()
         .stream()

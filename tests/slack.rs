@@ -496,6 +496,45 @@ async fn failures_never_show_the_webhook_url() {
         .await;
 }
 
+#[tokio::test]
+async fn webhooks_must_use_https() {
+    app()
+        .scope(async || {
+            let http = client::fake().with("*", client::response().body("ok"));
+
+            for url in [
+                "http://hooks.slack.com/services/T0/B0/X",
+                "hooks.slack.com/services/T0/B0/X",
+            ] {
+                let error = notification::to(&Team::on(Route::webhook(url)))
+                    .send(InvoicePaid { customer: "Taylor" })
+                    .await
+                    .unwrap_err();
+
+                assert!(error.to_string().contains("must use HTTPS"), "{error}");
+            }
+            http.assert_sent_count(0);
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn webhook_refusals_report_only_the_status() {
+    app()
+        .scope(async || {
+            let _http = client::fake().with("hooks.slack.com/*", client::response().status(404).body("no_service"));
+
+            let error = notification::to(&Team::on("https://hooks.slack.com/services/T0/B0/X"))
+                .send(InvoicePaid { customer: "Taylor" })
+                .await
+                .unwrap_err();
+
+            assert!(error.to_string().contains("HTTP 404"), "{error}");
+            assert!(!format!("{error:?}").contains("no_service"), "{error:?}");
+        })
+        .await;
+}
+
 fn distributed() -> Application {
     Application::configure()
         .replace_env(Env::from_iter([

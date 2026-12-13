@@ -50,7 +50,8 @@ impl Route {
 
     /// Post to this incoming webhook URL.
     ///
-    /// The webhook posts to the channel that was chosen when the webhook was created.
+    /// The webhook posts to the channel that was chosen when the webhook was created. If the URL
+    /// doesn't use HTTPS, the send fails.
     pub fn webhook(url: impl Into<String>) -> Self {
         Self(Destination::Webhook { url: url.into() })
     }
@@ -144,6 +145,12 @@ async fn post_message(channel: String, token: Option<String>, message: &Message)
 /// Post to a webhook, whose URL is its secret, so no error holds the HTTP client's error, which
 /// names the URL.
 async fn post_webhook(url: &str, message: &Message) -> Result<()> {
+    if !url::Url::parse(url).is_ok_and(|url| url.scheme() == "https" && url.has_host()) {
+        return Err(Error::new(
+            500,
+            Refused("the Slack webhook's URL must use HTTPS".to_owned()),
+        ));
+    }
     let response = CLIENT
         .post(url)
         .redact_url()
@@ -157,10 +164,7 @@ async fn post_webhook(url: &str, message: &Message) -> Result<()> {
     }
 
     let status = response.status().as_u16();
-    let reason = format!(
-        "Slack's webhook refused the message with HTTP {status}: {}",
-        response.text()
-    );
+    let reason = format!("Slack's webhook refused the message with HTTP {status}");
     Err(if crate::http::client::is_permanent_status(status) {
         Error::new(500, Refused(reason))
     } else {
