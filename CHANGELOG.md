@@ -16,6 +16,7 @@ Pass the same condition to `with_count_where` to count matching posts without lo
 
 ### Added
 
+* [`chunk_by_id` and `lazy_by_id`](docs/queries.md#chunking-and-streaming) page by any key, such as a UUID, ULID, or string, as cursor pagination already does, instead of returning an error for a key that isn't an integer.
 * [Conditional validation rules](docs/validation.md#conditional-rules) now match any value in an array, vector, or slice. You may pass enum variants directly, as in `required_if(status, [Status::Shipped, Status::Delivered])`. To keep comparing an entire array, use `required_if(ids, json!([1, 2]))`. [#1201](https://github.com/laravel/rust-framework/pull/1201)
 * [`event::has_listeners::<OrderPlaced>()`](docs/events.md#dispatching-events) lets you skip work that only registered listeners need. [#1181](https://github.com/laravel/rust-framework/pull/1181)
 * [Batch tests](docs/queues.md#testing-batches) can assert directly on batched jobs, including jobs inside chains within a batch, with `assert_batched_job`, `assert_batched_job_where`, `assert_batched_job_times`, and `batched_jobs`.
