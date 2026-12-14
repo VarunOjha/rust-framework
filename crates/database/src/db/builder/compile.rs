@@ -1226,7 +1226,16 @@ impl Compiler<'_> {
                         (_, ExprKind::Value(Value::Decimal(Some(value)))) => {
                             let _ = write!(self.sql, "{value}");
                         }
-                        (_, ExprKind::Value(json @ Value::Json(Some(_)))) => {
+                        (
+                            _,
+                            ExprKind::Value(
+                                json @ (Value::Json(Some(_))
+                                | Value::Date(Some(_))
+                                | Value::Time(Some(_))
+                                | Value::DateTime(Some(_))
+                                | Value::Timestamp(Some(_))),
+                            ),
+                        ) => {
                             self.sql.push_str("json_extract(");
                             self.bind(Value::Text(Some(json.to_json_string()?.into())));
                             self.sql.push_str(", '$')");

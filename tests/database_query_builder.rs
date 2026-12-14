@@ -1574,6 +1574,18 @@ async fn json_paths() -> laravel::Result<()> {
         .unwrap_or_default()
         .replace(' ', "");
     assert!(options.contains(r#""price":1.50"#), "{options}");
+    let seen_at: laravel::time::Timestamp = "2026-12-14T10:00:00Z".parse()?;
+    let born_on: laravel::time::civil::Date = "1990-05-17".parse()?;
+    json_user
+        .update(values! { "options->seen_at": seen_at, "options->born_on": born_on })
+        .await?;
+    let options = json_user
+        .value::<String>("options")
+        .await?
+        .unwrap_or_default()
+        .replace(' ', "");
+    assert!(options.contains(r#""seen_at":"2026-12-14T10:00:00Z""#), "{options}");
+    assert!(options.contains(r#""born_on":"1990-05-17""#), "{options}");
     json_user.delete().await?;
 
     // A column that holds NULL starts from an empty document...
