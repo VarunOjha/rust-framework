@@ -801,6 +801,17 @@ impl<'a> Field<'a> {
         false
     }
 
+    /// Whether the other field was submitted or decoded to a value, such as an unchecked checkbox's
+    /// `#[serde(default)]` `false`, which a browser leaves out of the form.
+    pub(super) fn other_has_value(&self, name: &str) -> bool {
+        self.other_is_present(name)
+            || (!self.other_failed(name)
+                && self
+                    .decoded_object
+                    .and_then(|decoded_obj| decoded_obj.get_path(name, self.rules))
+                    .is_some_and(|(decoded, _, _)| !decoded.is_missing() && !decoded.is_null()))
+    }
+
     pub(super) fn other_is_filled(&self, name: &str) -> bool {
         if !self.other_is_present(name) {
             return false;
