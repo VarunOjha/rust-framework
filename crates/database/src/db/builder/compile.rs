@@ -186,6 +186,8 @@ enum Operand {
     Jsonb,
     /// MySQL extracts JSON booleans as the text `true` and `false`.
     BooleanText,
+    /// SQLite compares an extracted JSON value with no column affinity to convert a text operand.
+    Extracted,
 }
 
 impl Compiler<'_> {
@@ -589,7 +591,8 @@ impl Compiler<'_> {
         let operand = match self.driver {
             Driver::Postgres if values.iter().all(|value| is_json_scalar(value)) => Operand::Jsonb,
             Driver::MySql | Driver::MariaDb => Operand::BooleanText,
-            Driver::Postgres | Driver::Sqlite => Operand::Plain,
+            Driver::Sqlite => Operand::Extracted,
+            Driver::Postgres => Operand::Plain,
         };
         self.json_read(path, operand == Operand::Jsonb)?;
 
@@ -601,6 +604,11 @@ impl Compiler<'_> {
             (ExprKind::Value(value), Operand::Jsonb) => self.bind(Value::Json(Some(value.to_encoded_json()?))),
             (ExprKind::Value(Value::Boolean(Some(value))), Operand::BooleanText) => {
                 self.bind(Value::Text(Some(if *value { "true" } else { "false" }.into())));
+            }
+            // A decimal binds as text, which would compare with a JSON number as text, so it's written
+            // as a literal, as a JSON write does, and compares as a number.
+            (ExprKind::Value(Value::Decimal(Some(value))), Operand::BooleanText | Operand::Extracted) => {
+                let _ = write!(self.sql, "{value}");
             }
             _ => self.expr(expr)?,
         }

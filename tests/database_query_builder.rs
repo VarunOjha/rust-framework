@@ -1587,6 +1587,20 @@ async fn json_paths() -> laravel::Result<()> {
     assert!(options.contains(r#""seen_at":"2026-12-14T10:00:00Z""#), "{options}");
     assert!(options.contains(r#""born_on":"1990-05-17""#), "{options}");
     assert!(options.contains(r#""bytes":[1,2,3]"#), "{options}");
+    let decimal = |text: &str| text.parse::<Decimal>().unwrap();
+    json_user.update(values! { "options->price": decimal("10.00") }).await?;
+    let priced = |condition| users().filter(condition).count();
+    assert_eq!(priced(col("options->price").eq(decimal("10"))).await?, 1);
+    assert_eq!(priced(col("options->price").gt(decimal("9.5"))).await?, 1);
+    assert_eq!(priced(col("options->price").lt(decimal("9.5"))).await?, 0);
+    assert_eq!(
+        priced(col("options->price").between(decimal("2"), decimal("20"))).await?,
+        1
+    );
+    assert_eq!(
+        priced(col("options->price").is_in([decimal("10"), decimal("11")])).await?,
+        1
+    );
     json_user.delete().await?;
 
     // A column that holds NULL starts from an empty document...
