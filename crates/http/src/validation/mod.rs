@@ -760,18 +760,26 @@ impl<'a> Field<'a> {
         self.decoded.is_filled()
     }
 
-    fn other_failed(&self, name: &str) -> bool {
-        let qualified = self.qualify(name);
-        if self.failed_paths.contains_key(&qualified) {
-            return true;
+    fn other_failed(&self, mut name: &str) -> bool {
+        if self.failed_paths.is_empty() {
+            return false;
         }
-        if let Some((submitted_name, _)) = self.rules.resolve_submitted(self.object, name) {
-            let submitted_qualified = self.qualify(&submitted_name);
-            if self.failed_paths.contains_key(&submitted_qualified) {
+
+        // A failed object decodes to placeholders, but only the parent carries the error...
+        loop {
+            if self.failed_paths.contains_key(&self.qualify(name)) {
                 return true;
             }
+            if let Some((submitted, _)) = self.rules.resolve_submitted(self.object, name)
+                && self.failed_paths.contains_key(&self.qualify(&submitted))
+            {
+                return true;
+            }
+            let Some((parent, _)) = name.rsplit_once('.') else {
+                return false;
+            };
+            name = parent;
         }
-        false
     }
 
     pub(super) fn other_decoded(&self, name: &str) -> DecodedRef<'a> {
