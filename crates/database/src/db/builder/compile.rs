@@ -786,7 +786,14 @@ impl Compiler<'_> {
         if parenthesized {
             self.sql.push('(');
         }
-        self.expr(expr)?;
+        match (self.driver, &expr.0) {
+            // MariaDB computes with a bound decimal as a double, so a decimal is written as a
+            // literal to keep its exact digits.
+            (Driver::MySql | Driver::MariaDb, ExprKind::Value(Value::Decimal(Some(value)))) => {
+                let _ = write!(self.sql, "{value}");
+            }
+            _ => self.expr(expr)?,
+        }
         if parenthesized {
             self.sql.push(')');
         }

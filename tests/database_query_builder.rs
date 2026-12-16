@@ -1015,6 +1015,7 @@ async fn execution_contract(definition: ConnectionConfig) -> laravel::Result<()>
         case_sensitive_matches().await?;
         dates_against_the_clock(&app).await?;
         json_paths().await?;
+        decimal_arithmetic().await?;
         json_checks().await?;
         joins_and_unions().await?;
         chunks_and_cursors().await?;
@@ -1515,6 +1516,47 @@ async fn rows_as_tuples() -> laravel::Result<()> {
         error.to_string(),
         "a database query mapped to a tuple must return one column per element, 3 expected and 2 returned"
     );
+
+    Ok(())
+}
+
+/// Adding a `Decimal` to a decimal column keeps every digit. SQLite has no exact decimal type.
+async fn decimal_arithmetic() -> laravel::Result<()> {
+    let connection = db::default_connection()?;
+    if connection.driver() == Driver::Sqlite {
+        return Ok(());
+    }
+    connection.schema().drop_if_exists("qb_accounts").await?;
+    connection
+        .schema()
+        .create("qb_accounts", |table| {
+            table.id();
+            table.decimal("balance", 36, 18);
+        })
+        .await?;
+    let accounts = || db::table("qb_accounts");
+    let balance: Decimal = "1234567890.123456789012345678".parse()?;
+    let step: Decimal = "0.000000000000000001".parse()?;
+    let stored = async || {
+        Ok::<_, laravel::Error>(
+            accounts()
+                .value::<Decimal>("balance")
+                .await?
+                .map(|value| value.to_string()),
+        )
+    };
+    accounts().insert(values! { balance: &balance }).await?;
+
+    accounts().decrement("balance", &step).await?;
+    assert_eq!(stored().await?.as_deref(), Some("1234567890.123456789012345677"));
+    accounts().increment("balance", &step).await?;
+    accounts().increment("balance", &step).await?;
+    assert_eq!(stored().await?.as_deref(), Some("1234567890.123456789012345679"));
+    accounts()
+        .update(values! { balance: col("balance") * Decimal::from(-1) - &step })
+        .await?;
+    assert_eq!(stored().await?.as_deref(), Some("-1234567890.123456789012345680"));
+    connection.schema().drop("qb_accounts").await?;
 
     Ok(())
 }
