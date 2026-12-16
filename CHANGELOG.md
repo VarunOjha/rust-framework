@@ -65,6 +65,7 @@ Pass the same condition to `with_count_where` to count matching posts without lo
 
 ### Fixed
 
+* On MySQL, comparing a whole JSON column with a JSON value, such as `col("options").eq(json!({ "theme": "dark" }))` or `Doc::tags.eq(db::Json(tags))`, now compares the two as JSON, as PostgreSQL, SQLite, and MariaDB do. Before, MySQL compared the column with a string, so `eq` and `is_in` matched no rows, `ne` matched every row, and `first_or_create` with such a condition inserted a duplicate.
 * On PostgreSQL and SQLite, `cursor_paginate` now uses a row comparison when every ordered column sorts in the same direction, and bounds the first column when sort directions are mixed, so deep pages seek into a composite index instead of scanning every row before the cursor.
 * `required_if`, `required_if_accepted`, `required_if_declined`, `prohibited_if_accepted`, and `prohibited_if_declined` now read an unchecked checkbox's `#[serde(default)]` value. For example, `required_if(same_as_shipping, false)` applies when a browser leaves the box out of the form. If Laravel can't decode a parent object, conditional rules ignore its nested fields.
 * `load`, `load_missing`, `load_count` and the other aggregate loaders now query each model's own connection when a list holds models from several connections. Before, the whole list read from the first model's connection, so models that shared a key could receive another connection's records. Nested relations in `load_missing` follow the same rule. [#1191](https://github.com/laravel/rust-framework/pull/1191)

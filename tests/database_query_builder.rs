@@ -1540,6 +1540,33 @@ async fn json_paths() -> laravel::Result<()> {
     assert_eq!(users().filter(col("options->size").is_in([3, 4])).count().await?, 1);
     assert_eq!(json_user.value::<String>("options->tags[0]").await?, Some("a".into()));
 
+    // A whole JSON column compares as JSON on every database, not as a string.
+    let other = json!({ "theme": "dark" });
+    assert_eq!(
+        users().filter(col("options").eq(&options)).pluck::<i64>("id").await?,
+        [id]
+    );
+    assert_eq!(users().filter(col("options").eq(&other)).count().await?, 0);
+    assert_eq!(
+        users().filter(col("options").ne(&other)).pluck::<i64>("id").await?,
+        [id]
+    );
+    assert_eq!(users().filter(col("options").ne(&options)).count().await?, 0);
+    assert_eq!(
+        users()
+            .filter(col("options").is_in([&other, &options]))
+            .pluck::<i64>("id")
+            .await?,
+        [id]
+    );
+    assert_eq!(
+        users()
+            .filter(col("options").is_not_in([&other, &options]))
+            .count()
+            .await?,
+        0
+    );
+
     json_user
         .update(values! {
             "options->theme": "dark",
