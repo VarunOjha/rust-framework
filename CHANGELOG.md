@@ -65,6 +65,7 @@ Pass the same condition to `with_count_where` to count matching posts without lo
 
 ### Fixed
 
+* On PostgreSQL, a [`time_tz`](docs/schema.md#column-types) column now reads as a `Time`, as it does on the other databases. Before, every read of the column failed with "Rust type `Time` is not compatible with PostgreSQL type `timetz`".
 * On PostgreSQL and SQLite, `cursor_paginate` now uses a row comparison when every ordered column sorts in the same direction, and bounds the first column when sort directions are mixed, so deep pages seek into a composite index instead of scanning every row before the cursor.
 * `required_if`, `required_if_accepted`, `required_if_declined`, `prohibited_if_accepted`, and `prohibited_if_declined` now read an unchecked checkbox's `#[serde(default)]` value. For example, `required_if(same_as_shipping, false)` applies when a browser leaves the box out of the form. If Laravel can't decode a parent object, conditional rules ignore its nested fields.
 * `load`, `load_missing`, `load_count` and the other aggregate loaders now query each model's own connection when a list holds models from several connections. Before, the whole list read from the first model's connection, so models that shared a key could receive another connection's records. Nested relations in `load_missing` follow the same rule. [#1191](https://github.com/laravel/rust-framework/pull/1191)

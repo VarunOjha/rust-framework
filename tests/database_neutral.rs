@@ -35,6 +35,7 @@ async fn mariadb(connection: &Connection) -> laravel::Result<bool> {
 async fn primitive_and_transaction_contract(connection: Connection) -> laravel::Result<()> {
     row_mapping_contract(&connection).await?;
     temporal_and_decimal_contract(&connection).await?;
+    time_tz_contract(&connection).await?;
     decimal_zero_scale_contract(&connection).await?;
     json_and_identifier_contract(&connection).await?;
     unsigned_contract(&connection).await?;
@@ -1464,6 +1465,58 @@ async fn decimal_zero_scale_contract(connection: &Connection) -> laravel::Result
             .await?;
         assert_eq!(difference.map(|value| value.to_string()).as_deref(), Some("0.00"));
     }
+
+    Ok(())
+}
+
+/// A `time_tz` column reads as a `Time` on every database.
+async fn time_tz_contract(connection: &Connection) -> laravel::Result<()> {
+    connection.schema().drop_if_exists("neutral_shifts").await?;
+    connection
+        .schema()
+        .create("neutral_shifts", |table| {
+            table.id();
+            table.time("starts_at");
+            table.time_tz("ends_at").nullable();
+        })
+        .await?;
+    let shifts = || connection.table("neutral_shifts");
+    let (nine, five): (Time, Time) = ("09:00:00".parse()?, "17:30:00.25".parse()?);
+    shifts().insert(db::values! { starts_at: nine, ends_at: five }).await?;
+    shifts()
+        .insert(db::values! { starts_at: nine, ends_at: None::<Time> })
+        .await?;
+
+    assert_eq!(
+        shifts().order_by("id").pluck::<Option<Time>>("ends_at").await?,
+        [Some(five), None]
+    );
+    assert_eq!(
+        shifts()
+            .filter(db::col("ends_at").eq(five))
+            .value::<Time>("ends_at")
+            .await?,
+        Some(five)
+    );
+    let row = connection
+        .query("SELECT * FROM neutral_shifts WHERE ends_at IS NOT NULL")
+        .select_one()
+        .await?
+        .unwrap();
+    assert_eq!(row.try_get::<Time>("ends_at")?, five);
+
+    // PostgreSQL stores an offset with the time, which a `Time` drops, as a cast to `time` does.
+    if connection.driver() == Driver::Postgres {
+        connection
+            .query("UPDATE neutral_shifts SET ends_at = '18:45:00+02' WHERE ends_at IS NULL")
+            .update()
+            .await?;
+        assert_eq!(
+            shifts().order_by("id").pluck::<Option<Time>>("ends_at").await?,
+            [Some(five), Some("18:45:00".parse()?)]
+        );
+    }
+    connection.schema().drop("neutral_shifts").await?;
 
     Ok(())
 }

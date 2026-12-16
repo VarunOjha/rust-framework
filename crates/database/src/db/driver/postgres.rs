@@ -1066,11 +1066,12 @@ impl PgRow {
     pub(crate) fn decode_time(&self, index: usize) -> crate::Result<Time> {
         let ty = self.column_type(index);
         let bytes = self.bytes(index)?;
-        if *ty != Type::TIME {
-            return Err(type_mismatch("Time", ty));
+        match *ty {
+            Type::TIME => pg_micros_to_time(read_i64(bytes)?),
+            // A `timetz` is the time followed by its offset, which a `Time` drops, as a cast to `time` does.
+            Type::TIMETZ if bytes.len() == 12 => pg_micros_to_time(read_i64(&bytes[..8])?),
+            _ => Err(type_mismatch("Time", ty)),
         }
-        let micros = read_i64(bytes)?;
-        pg_micros_to_time(micros)
     }
 
     pub(crate) fn decode_datetime(&self, index: usize) -> crate::Result<DateTime> {
@@ -1106,7 +1107,7 @@ impl PgRow {
             Type::TIMESTAMPTZ => self.decode_timestamp(index)?.into(),
             Type::TIMESTAMP => self.decode_datetime(index)?.into(),
             Type::DATE => self.decode_date(index)?.into(),
-            Type::TIME => self.decode_time(index)?.into(),
+            Type::TIME | Type::TIMETZ => self.decode_time(index)?.into(),
             Type::UUID => self.decode_uuid(index)?.into(),
             _ => self.decode_string(index)?.into(),
         })
