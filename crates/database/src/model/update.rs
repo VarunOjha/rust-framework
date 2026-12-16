@@ -236,9 +236,7 @@ impl<'a, M: Model> IntoFuture for UpdateBuilder<'a, M> {
             let mut updated = model.clone();
             let mut set = Vec::new();
             for value in values.resolve().await? {
-                if !arithmetic.is_empty() {
-                    value.columns(&mut set);
-                }
+                value.columns(&mut set);
                 value.apply(&mut updated);
             }
             for parent in parents {
@@ -254,8 +252,11 @@ impl<'a, M: Model> IntoFuture for UpdateBuilder<'a, M> {
             }
             applied.retain(|arithmetic| !set.contains(&arithmetic.column));
 
+            // An update that sets `updated_at` keeps its value, even the one the model already holds.
+            let stamps = !M::META.updated_at.is_some_and(|stamp| set.contains(&stamp.name));
+
             let before = model.__without_relations();
-            let event = write_changes(&mut updated, key, before, applied, location).await?;
+            let event = write_changes(&mut updated, key, before, applied, stamps, location).await?;
             *model = updated;
             dispatch_updated(event).await
         };
@@ -467,7 +468,7 @@ pub async fn save<M: Model>(
     arithmetic: Vec<Arithmetic>,
     location: &'static Location<'static>,
 ) -> Result<()> {
-    let event = write_changes(model, key, before, arithmetic, location).await?;
+    let event = write_changes(model, key, before, arithmetic, true, location).await?;
     dispatch_updated(event).await
 }
 
@@ -476,6 +477,7 @@ async fn write_changes<M: Model>(
     key: M::Key,
     before: M,
     arithmetic: Vec<Arithmetic>,
+    stamps: bool,
     location: &'static Location<'static>,
 ) -> Result<Option<Updated<M>>> {
     (M::META.keep_ciphertexts)(model, &before);
@@ -491,7 +493,7 @@ async fn write_changes<M: Model>(
     let query = query_of(model).called_at(location);
     let stamp = match M::META
         .updated_at
-        .filter(|stamp| !changes.changed_by(model, stamp.name))
+        .filter(|stamp| stamps && !changes.changed_by(model, stamp.name))
     {
         Some(stamp) => {
             // The model holds the time the database stores, so it equals its fresh copy...
@@ -506,6 +508,13 @@ async fn write_changes<M: Model>(
     let mut values = changes.values();
     if let Some((column, now)) = stamp {
         values = values.set(column, now);
+    } else if let Some(field) = M::META
+        .updated_at
+        .filter(|_| !stamps)
+        .and_then(|stamp| field_of::<M>(stamp.name))
+    {
+        // The query stamps an update that doesn't set `updated_at`, so the value to keep is written.
+        values = values.set(field.name, (field.value)(model).into_owned());
     }
     for arithmetic in arithmetic {
         let unchanged_by_hook = changes
@@ -662,4 +671,8 @@ impl<M: Model> Builder<M> {
             .decrement(column, amount)
             .into()
     }
+}
+
+fn field_of<M: Model>(column: &str) -> Option<&'static super::Field<M>> {
+    M::META.columns.iter().find(|field| field.name == column)
 }

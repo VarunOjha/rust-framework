@@ -2690,6 +2690,19 @@ async fn an_update_keeps_an_updated_at_that_the_code_sets() -> laravel::Result<(
 
             assert_eq!(user.updated_at, imported);
             assert_eq!(user.fresh().await?.map(|user| user.updated_at), Some(imported));
+
+            // The value the model already holds is kept too, so an update can leave `updated_at` alone.
+            update!(user {
+                name: "Taylor",
+                updated_at: imported
+            })
+            .await?;
+
+            assert_eq!(user.updated_at, imported);
+            assert_eq!(
+                user.fresh().await?.map(|user| (user.name, user.updated_at)),
+                Some(("Taylor".into(), imported))
+            );
             Ok(())
         })
         .await
